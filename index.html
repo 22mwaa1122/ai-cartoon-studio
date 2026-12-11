@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Cartoon Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1020;color:#f7f8ff;font-family:Arial,sans-serif}
+header{background:#4054b5;padding:22px 5%;font-size:25px;font-weight:700}
+main{max-width:760px;margin:28px auto;padding:0 16px}
+.panel{background:#191f38;border:1px solid #303957;border-radius:22px;padding:22px;margin-bottom:18px}
+h2{font-size:21px;margin:0 0 16px}label{display:block;color:#c8cee4;margin:13px 0 7px}
+textarea,select{width:100%;background:#0e1429;color:white;border:1px solid #394361;border-radius:12px;padding:14px;font-size:16px}
+textarea{min-height:145px;resize:vertical}select{min-height:48px}
+button{width:100%;border:0;border-radius:15px;padding:17px;background:linear-gradient(100deg,#8752f5,#3688ff);color:white;font-size:18px;font-weight:700}
+button:disabled{opacity:.55}#status{color:#c9c5ff;line-height:1.5;margin-top:14px;overflow-wrap:anywhere}
+video{width:100%;margin-top:16px;border-radius:12px;background:#080b14}a{color:#9dbaff}
+small{color:#9ea8c6;line-height:1.5;display:block;margin-top:10px}
+</style></head>
+<body>
+<header>AI Cartoon Studio</header>
+<main>
+<section class="panel">
+<h2>🎬 Create Your Cartoon</h2>
+<label for="prompt">গল্প / দৃশ্যের বর্ণনা</label>
+<textarea id="prompt" maxlength="1400" placeholder="যেমন: একটি ছোট্ট খরগোশ সবুজ বনে দৌড়াচ্ছে, রঙিন 2D কার্টুন, হাসিখুশি পরিবেশ..."></textarea>
+<label for="ratio">Video Format</label>
+<select id="ratio"><option value="16:9">16:9 YouTube</option><option value="9:16">9:16 Shorts / Reels</option><option value="1:1">1:1 Square</option></select>
+<label for="duration">একটি ক্লিপের দৈর্ঘ্য</label>
+<select id="duration"><option value="5">5 seconds</option><option value="10">10 seconds</option></select>
+<label for="resolution">Resolution</label>
+<select id="resolution"><option value="720p">720p</option><option value="480p">480p</option><option value="1080p">1080p</option></select>
+<small>এই মডেল একবারে ৫ বা ১০ সেকেন্ডের ক্লিপ তৈরি করে। ১ মিনিটের ভিডিও বানাতে একাধিক দৃশ্য তৈরি করে পরে জোড়া লাগাতে হবে।</small>
+</section>
+<button id="generate">✨ Generate My Animation</button>
+<section class="panel" style="margin-top:18px">
+<h2>🎞️ Generation Status</h2><div id="status">এখনো কোনো ভিডিও তৈরি করা হয়নি।</div>
+<div id="result"></div>
+</section>
+</main>
+<script>
+const API_BASE = ""; // একই FastAPI সার্ভার থেকে চালালে ফাঁকা রাখুন।
+const statusEl = document.getElementById("status");
+const button = document.getElementById("generate");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function api(path, options={}) {
+  const response = await fetch(`${API_BASE}${path}`, options);
+  const data = await response.json().catch(()=>({detail:"Server returned invalid response"}));
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+  return data;
+}
+
+button.addEventListener("click", async () => {
+  const prompt = document.getElementById("prompt").value.trim();
+  if (prompt.length < 5) { alert("কমপক্ষে ৫ অক্ষরের গল্প বা দৃশ্য লিখুন।"); return; }
+  button.disabled = true;
+  document.getElementById("result").innerHTML = "";
+  try {
+    statusEl.textContent = "অনুরোধ পাঠানো হচ্ছে...";
+    const job = await api("/api/generate", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        prompt,
+        aspect_ratio:document.getElementById("ratio").value,
+        duration:Number(document.getElementById("duration").value),
+        resolution:document.getElementById("resolution").value
+      })
+    });
+    statusEl.textContent = "Queue-তে আছে। ভিডিও তৈরি হতে কয়েক মিনিট লাগতে পারে...";
+    for (let i=0; i<90; i++) {
+      await sleep(5000);
+      const s = await api(`/api/status/${encodeURIComponent(job.request_id)}`);
+      statusEl.textContent = `অবস্থা: ${s.status} — ভিডিও তৈরি হচ্ছে, অপেক্ষা করুন...`;
+      if (s.status === "COMPLETED") {
+        statusEl.textContent = "ভিডিও তৈরি সম্পন্ন হয়েছে!";
+        document.getElementById("result").innerHTML =
+          `<video controls playsinline src="${s.video_url}"></video><p><a href="${s.video_url}" target="_blank" rel="noopener">ভিডিও খুলুন / ডাউনলোড করুন</a></p>`;
+        return;
+      }
+      if (s.status === "FAILED") throw new Error(s.error || "ভিডিও তৈরি ব্যর্থ হয়েছে");
+    }
+    statusEl.textContent = "এখনো তৈরি হচ্ছে। পরে আবার status পরীক্ষা করুন। Request ID: " + job.request_id;
+  } catch (e) {
+    statusEl.textContent = "সমস্যা: " + e.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body></html>
